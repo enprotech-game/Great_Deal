@@ -1439,6 +1439,7 @@
         #achievement-detail { display:flex; flex-direction:column; align-items:center; gap:9px; text-align:center; font-size:14px; padding:12px 4px; }
         #achievement-detail h3 { font-size:20px; text-align:center; margin:0; }
         #achievement-detail p { margin:0; line-height:1.4; max-width:100%; overflow-wrap:anywhere; }
+        #achievement-detail .achievement-description { color:#60675e; font-size:13px; }
         .achievement-large { width:96px; height:96px; image-rendering:pixelated; }
         .achievement-unlocked { color:#3e6e3c; }.achievement-locked { color:#77786e; }
         #dossier-tabs { position:fixed; z-index:151; display:flex; flex-direction:column; gap:8px; --tab-width:64px; --tab-height:102px; width:var(--tab-width); }
@@ -2446,8 +2447,15 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
     ctx.imageSmoothingEnabled = false;
 
     const WORLD_CANVAS_WIDTH = 800;
+    const WORLD_CANVAS_HEIGHT = 400;
+    // Simulation/projection units remain unchanged. The backing store is sized
+    // to the display, so a moving sprite is not resampled a second time by CSS.
+    const worldViewport = {
+        width: WORLD_CANVAS_WIDTH, height: WORLD_CANVAS_HEIGHT,
+        scaleX: 1, scaleY: 1, dpr: 1
+    };
     canvas.width = WORLD_CANVAS_WIDTH;
-    canvas.height = 400;
+    canvas.height = WORLD_CANVAS_HEIGHT;
     const BG_WIDTH = 1000;
     const BG_HEIGHT = 357;
     // 5% less visible height than the original 400 / 2.2 viewport, not a crop of the unused brick texture.
@@ -2501,7 +2509,8 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
     let marginProgress = 50;
 
     // Статистика не влияет на сюжет, штрафы и условия концовок.
-    const REPORT_MINIGAMES = { printer: ['Принтер', 'попаданий', 3], container: ['Контейнер', 'фигур', 9], dino: ['Динозаврик', 'препятствий', 8], shaman: ['Бубен', 'попаданий', 6] };
+    const DINO_OBSTACLE_COUNT = 13, DINO_MAX_MARGIN = 25;
+    const REPORT_MINIGAMES = { printer: ['Принтер', 'попаданий', 3], container: ['Контейнер', 'фигур', 9], dino: ['Динозаврик', 'препятствий', DINO_OBSTACLE_COUNT], shaman: ['Бубен', 'попаданий', 6] };
     function newRunStats(partial = false) {
         return { activeMs: 0, criticalErrors: 0, foundItems: [], minigames: {}, partial,
             runId: (globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),
@@ -2547,8 +2556,10 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
             if (Array.isArray(saved.foundItems)) saved.foundItems.forEach(id => { if (typeof id === 'string') noteFoundItem(id); });
             if (isPlainRecord(saved.minigames)) for (const [type, config] of Object.entries(REPORT_MINIGAMES)) {
                 const result = saved.minigames[type];
-                if (isPlainRecord(result) && Number.isInteger(result.count) && result.count >= 0 && result.count <= config[2] && typeof result.won === 'boolean') {
-                    runStats.minigames[type] = { count: result.count, won: result.won };
+                // Pre-H7.10.3 Dino results had eight obstacles. Preserve their original denominator.
+                const max = type === 'dino' ? (result?.max === DINO_OBSTACLE_COUNT ? DINO_OBSTACLE_COUNT : 8) : config[2];
+                if (isPlainRecord(result) && Number.isInteger(result.count) && result.count >= 0 && result.count <= max && typeof result.won === 'boolean') {
+                    runStats.minigames[type] = { count: result.count, won: result.won, ...(type === 'dino' ? {max} : {}) };
                 }
             }
         }
@@ -2571,7 +2582,7 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
         const config = REPORT_MINIGAMES[st.type];
         if (!config) return;
         const count = st.type === 'printer' ? st.pulls : st.type === 'dino' ? st.cleared : st.type === 'shaman' ? st.hits : containerLoaded(st);
-        if (Number.isFinite(count)) runStats.minigames[st.type] = { count: Math.max(0, Math.min(config[2], Math.floor(count))), won: !!res.won };
+        if (Number.isFinite(count)) runStats.minigames[st.type] = { count: Math.max(0, Math.min(config[2], Math.floor(count))), won: !!res.won, ...(st.type === 'dino' ? {max: DINO_OBSTACLE_COUNT} : {}) };
         checkAchievements();
     }
 
@@ -2815,6 +2826,7 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
             storyState: { ...storyState, oreoRevealedCurrentStep: false, lastEpilogue: null },
             inventory: { items: [...PLAYER_INVENTORY.items], clues: [...PLAYER_INVENTORY.clues] },
             clueAssignments: sanitizeClueAssignments(clueAssignments),
+            dossierView: getDossierViewForSave(),
             runStats: { ...runStats, foundItems: [...runStats.foundItems], minigames: {...runStats.minigames} },
             visitedRespect: { ...visitedRespect },
             triggeredSideActions: { ...triggeredSideActions },
@@ -2878,6 +2890,7 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
         PLAYER_INVENTORY.clues.splice(0, PLAYER_INVENTORY.clues.length,
             ...new Set(save.inventory.clues.filter(id => typeof id === 'string' && Object.hasOwn(CLUES_DATABASE, id))));
         clueAssignments = sanitizeClueAssignments(save.clueAssignments);
+        rememberedDossierView = sanitizeDossierView(save.dossierView);
         for (const key of Object.keys(visitedRespect)) delete visitedRespect[key];
         for (const key of Object.keys(triggeredSideActions)) delete triggeredSideActions[key];
         Object.assign(visitedRespect, copyTrueFlags(save.visitedRespect));
@@ -3635,6 +3648,40 @@ else if (gameState === 'end') {
         return null;
     }
 
+    function sanitizeDossierView(view) {
+        const v = isPlainRecord(view) ? view : {};
+        return {
+            spread: v.spread === 1 ? 1 : 0,
+            slot: Number.isInteger(v.slot) && v.slot >= 0 && v.slot < 20 ? v.slot : 0,
+            itemId: typeof v.itemId === 'string' && Object.hasOwn(ITEMS_DATABASE, v.itemId) ? v.itemId : null,
+            clueId: typeof v.clueId === 'string' && Object.hasOwn(CLUES_DATABASE, v.clueId) ? v.clueId : null,
+            suspectId: typeof v.suspectId === 'string' && Object.hasOwn(SUSPECTS_DATABASE, v.suspectId) ? v.suspectId : null,
+            achievement: Number.isInteger(v.achievement) && v.achievement >= 0 && v.achievement < ACHIEVEMENTS_V5.length ? v.achievement : 0
+        };
+    }
+    function isRegularDossier() {
+        return gameState === 'inventory' && !dossierFromMenu && !dossierTrainingActive() && !clueGuideInProgress();
+    }
+    function captureDossierView() {
+        return sanitizeDossierView({spread: dossierSpread, slot: invSelectedIndex,
+            itemId: invSelectedIndex < 10 ? PLAYER_INVENTORY.items[invSelectedIndex] : null,
+            clueId: invSelectedIndex >= 10 ? PLAYER_INVENTORY.clues[invSelectedIndex - 10] : null,
+            suspectId: invSelectedSuspectId, achievement: achievementIndex});
+    }
+    function getDossierViewForSave() {
+        return isRegularDossier() ? captureDossierView() : rememberedDossierView;
+    }
+    function persistDossierView() {
+        if (saveGameCheckpoint()) return;
+        // If opened from a dialogue, update just the display preference in the last safe save.
+        try {
+            const {save} = readGameSave();
+            if (!save) return;
+            save.dossierView = rememberedDossierView;
+            localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(save));
+            lastSavedPayload = null;
+        } catch { /* The preference remains available in this session. */ }
+    }
     function toggleInventory() {
         if (dossierFromMenu && gameState === 'inventory') { closeMenuAchievements(); return; }
         if (gameState === 'final_warning') return;
@@ -3643,30 +3690,41 @@ else if (gameState === 'end') {
         if (gameState !== 'inventory') {
             previousGameState = gameState; 
             gameState = 'inventory';
-            invSelectedIndex = clueGuideInProgress() ? 10 + PLAYER_INVENTORY.clues.indexOf(firstGuideClue) : 0;
-            if (clueGuideInProgress()) clueGuideStep = 'open';
+            const guided = dossierTrainingActive() || clueGuideInProgress();
+            const view = sanitizeDossierView(rememberedDossierView);
+            invSelectedIndex = guided ? 0 : view.slot;
+            if (!guided && view.itemId && PLAYER_INVENTORY.items.includes(view.itemId)) invSelectedIndex = PLAYER_INVENTORY.items.indexOf(view.itemId);
+            if (!guided && view.clueId && PLAYER_INVENTORY.clues.includes(view.clueId)) invSelectedIndex = 10 + PLAYER_INVENTORY.clues.indexOf(view.clueId);
+            if (clueGuideInProgress()) { invSelectedIndex = 10 + PLAYER_INVENTORY.clues.indexOf(firstGuideClue); clueGuideStep = 'open'; }
             clearPressedKeys();
-            invSelectedSuspectId = null;
+            invSelectedSuspectId = guided ? null : view.suspectId;
+            if (!guided) achievementIndex = view.achievement;
             invZoomOpen = false;
             document.getElementById('inventory-zoom-overlay').style.display = 'none';
             renderInventoryUI();
-            selectInventorySlot(invSelectedIndex);
+            if (!invSelectedSuspectId || !selectSuspectCard(invSelectedSuspectId, false, false)) selectInventorySlot(invSelectedIndex);
             invLayer.style.display = 'flex';
             if(dossierTrainingActive() && trainingStep==='dossierOpen') trainingStep='dossierItems';
-            setDossierSpread(dossierTrainingActive() && ['dossierSelect','dossierDetail','dossierReturn'].includes(trainingStep)?1:0,false); positionDossierTabs();
+            const openSpread = guided ? (dossierTrainingActive() && ['dossierSelect','dossierDetail','dossierReturn'].includes(trainingStep) ? 1 : 0) : view.spread;
+            setDossierSpread(openSpread,false); positionDossierTabs();
             document.getElementById('dossier-spread').scrollTop = 0;
             document.querySelectorAll('#dossier-spread .dossier-page').forEach(page => page.scrollTop = 0);
             document.querySelector('#inventory-box .active-slot')?.scrollIntoView({block:'nearest', inline:'nearest'});
             document.getElementById('suspects-grid').scrollTop = 0;
+            if (dossierSpread === 0 && invSelectedSuspectId) selectSuspectCard(invSelectedSuspectId, false, true);
+            if (dossierSpread === 1) document.querySelector('#achievement-grid .selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
             SoundManager.playSFX('inv_open');
             if(dossierTrainingActive()) { updateDossierTrainingGuide(); saveGameCheckpoint(); }
         } else {
             if(dossierTrainingActive() && trainingStep!=='dossierClose') return;
+            const rememberView = isRegularDossier();
+            if (rememberView) rememberedDossierView = captureDossierView();
             cancelPageTurn();
             invZoomOpen = false;
             document.getElementById('inventory-zoom-overlay').style.display = 'none';
             gameState = previousGameState; 
             invLayer.style.display = 'none';
+            if (rememberView) persistDossierView();
             SoundManager.playSFX('ui_cancel');
             if(dossierTrainingActive()) { const completed=trainingStep==='dossierClose'; updateDossierTrainingGuide(); if(completed) { resumeTraining('pauseHelp'); return; } saveGameCheckpoint(); }
             if (gameState === 'dialogue' && finaleChoiceRefresh) finaleChoiceRefresh();
@@ -4132,6 +4190,8 @@ else if (gameState === 'end') {
         selectedOptionIndex = 0;
         invSelectedIndex = 0;
         invSelectedSuspectId = null;
+        rememberedDossierView = sanitizeDossierView(null);
+        achievementIndex = 0;
         previousGameState = 'world';
 
         for (const k of Object.keys(visitedRespect)) delete visitedRespect[k];
@@ -4257,6 +4317,8 @@ else if (gameState === 'end') {
         document.getElementById('mode-select-box').style.display = 'none';
         document.getElementById('menu-box').style.display = 'block';
         clearV5RunStorage(); pendingMilestone=0;
+        rememberedDossierView = sanitizeDossierView(null);
+        achievementIndex = 0;
         runStats = newRunStats(); runStats.initialMode=gameMode; runStats.usedRookie=gameMode==='rookie'; resetRunClock(); resetRookieHints();
         clearGameSave(); updateModeUI(); activateGameWorld(); saveGameCheckpoint(); beginHrTutorial();
     }
@@ -4674,7 +4736,7 @@ let endSelectedIndex = 0;
                 ] },
                 { title: 'Результаты мини-игр', page: 1, style: 'report-games', rows: Object.entries(REPORT_MINIGAMES).map(([type, [name, units, max]]) => {
                     const result = runStats.minigames[type];
-                    return [name, result ? `${result.count} из ${max} ${units} · ${result.won ? 'пройдена' : 'не пройдена'}` : (runStats.partial ? 'Нет записи *' : 'Не сыграна')];
+                    return [name, result ? `${result.count} из ${result.max ?? max} ${units} · ${result.won ? 'пройдена' : 'не пройдена'}` : (runStats.partial ? 'Нет записи *' : 'Не сыграна')];
                 }) },
                 { title: 'Служебное расследование', page: 1, style: 'report-investigation', rows: [['Результат', investigationLabel]] },
                 { title: 'Достижения за прохождение', page: 1, style: '', rows: [['Новых наград',String(runStats.earned.length)],['Получены',runStats.earned.map(id=>ACHIEVEMENTS_V5.find(a=>a.id===id)?.name).filter(Boolean).join(', ') || 'Нет'],['Общая коллекция',`${achievementCount()}/23`]] }
@@ -5164,9 +5226,10 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         const active=gameState==='world' && gameMode==='rookie' && !clueGuideVisible();
         officeLabelLayer.hidden=!active;
         if(!active) return;
-        const box=canvas.getBoundingClientRect(), sx=canvas.clientWidth/canvas.width, sy=canvas.clientHeight/canvas.height;
-        const px=x=>box.left+(canvas.width/2+(x+Math.floor(-cameraX))*ZOOM)*sx;
-        const py=y=>box.top+(canvas.height/2+(y+Math.floor(-WORLD_CAMERA_Y))*ZOOM)*sy;
+        const box=canvas.getBoundingClientRect(), sx=canvas.clientWidth/worldViewport.width, sy=canvas.clientHeight/worldViewport.height;
+        const origin=worldRenderOrigin();
+        const px=x=>box.left+(origin.x+x*ZOOM)*sx;
+        const py=y=>box.top+(origin.y+y*ZOOM)*sy;
         const topEdges={29:92,77:92,174:92,301:92,347:92,406:92,463:92,516:124,565:124,681:106,858:106,908:124,946:124};
         const bottomEdges={22:172,50:172,106:172,179:195,233:216,321:195,399:166,456:166,606:203,685:203,750:203,833:203};
         for(const e of officeLabels) {
@@ -5641,7 +5704,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     const PLAYER_CLEARANCE_SIDE = 7;
     const OFFICE_DOOR_RANGE = 6;
     // Максимальная автокоррекция поперёк движения за один игровой шаг.
-    const PLAYER_SLIDE_LIMIT = 3;
+    const PLAYER_SLIDE_LIMIT = 2;
 
     function pointInOfficePolygon(x, y, polygon) {
         let inside = false;
@@ -5771,7 +5834,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
                 moveAxis(0,dy);
             } else {
                 // При скорости 2 px делим шаг на две части по 1 px.
-                // Общий боковой допуск за весь игровой шаг — PLAYER_SLIDE_LIMIT (3 px).
+                // Общий боковой допуск за весь игровой шаг — PLAYER_SLIDE_LIMIT (2 px).
                 const steps=Math.ceil(Math.hypot(dx,dy));
                 let budget=PLAYER_SLIDE_LIMIT;
                 for (let i=0;i<steps;i++) {
@@ -5805,12 +5868,42 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     const GAME_STEP_MS = 1000 / 60;
     const MAX_FRAME_GAP_MS = 250;
     const worldClock = { last: null, carry: 0 };
+    const worldRenderHistory = { previous: null, current: null };
+
+    function readWorldRenderPose() {
+        return { x: player.x, y: player.y, cameraX };
+    }
+
+    function resetWorldRenderHistory() {
+        const pose = readWorldRenderPose();
+        worldRenderHistory.previous = pose;
+        worldRenderHistory.current = pose;
+    }
+
+    function getWorldRenderPose() {
+        const current = worldRenderHistory.current;
+        const previous = worldRenderHistory.previous;
+        // Menus, teleports, restores and cutscenes must never interpolate an old
+        // movement into a new scene. These snapshots are not saved to storage.
+        if (gameState !== 'world' || !current || !previous ||
+            current.x !== player.x || current.y !== player.y || current.cameraX !== cameraX) {
+            return readWorldRenderPose();
+        }
+        const alpha = Math.max(0, Math.min(1, worldClock.carry / GAME_STEP_MS));
+        return {
+            x: previous.x + (current.x - previous.x) * alpha,
+            y: previous.y + (current.y - previous.y) * alpha,
+            cameraX: previous.cameraX + (current.cameraX - previous.cameraX) * alpha
+        };
+    }
+
     let lastSpeechFrameTime = null;
     let previousFrameState = null;
 
     function resetFixedClock(clock) {
         clock.last = null;
         clock.carry = 0;
+        if (clock === worldClock) resetWorldRenderHistory();
     }
 
     function fixedStepCount(clock, frameTime) {
@@ -5819,6 +5912,8 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         // Never catch up a suspended/background tab or a long stall.
         if (elapsed < 0 || elapsed > MAX_FRAME_GAP_MS || document.hidden) {
             clock.carry = 0;
+            // Avoid jumping one simulation step backwards after a long stall.
+            if (clock === worldClock) resetWorldRenderHistory();
             return 0;
         }
         clock.carry += Math.min(elapsed, 100);
@@ -5932,7 +6027,11 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         if (document.hidden) { resetFixedClock(worldClock); return; }
         if (gameState === 'world') {
             const steps = fixedStepCount(worldClock, frameTime);
-            for (let i = 0; i < steps && gameState === 'world'; i++) updateWorld(GAME_STEP_MS);
+            for (let i = 0; i < steps && gameState === 'world'; i++) {
+                worldRenderHistory.previous = readWorldRenderPose();
+                updateWorld(GAME_STEP_MS);
+                worldRenderHistory.current = readWorldRenderPose();
+            }
         } else if (gameState === 'cutscene_boris_escape') updateBorisEscape(elapsedMs);
         else if (gameState === 'dialogue') {
             // During the final HR slides the world is alive, but the player stays in the briefing.
@@ -5953,7 +6052,9 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         const isMoving=distance>=1/32;
         if (isMoving) {
             player.walkIdleMs=0;
-            player.animTimer+=distance/player.speed;
+            // One animation tick per fixed 60 Hz movement step, irrespective
+            // of direction, actual distance or correction along a wall.
+            player.animTimer += 1;
             if (player.animTimer>=player.animSpeed) {
                 player.animTimer-=player.animSpeed;
                 player.frame=(player.frame+1)%player.totalFrames;
@@ -6361,22 +6462,19 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         return !!(room.closeAfterVisit && visitedRespect['side:server_door']);
     }
 
-    // Кладовки: короткие повторяемые осмотры без наград, улик,
-    // повторных наград или продвижения сюжетного таймера; первый осмотр учитывается в статистике.
+    // Кладовки: однократные осмотры без наград, улик и продвижения сюжетного таймера.
     function openCosmeticRoom(room) {
         const container = prepareSideRoom(room, null, false);
-        // Repeatable storage scenes alternate; keep the cursor in existing saved flags.
-        const ids = room.sideSceneIds || [];
-        let sceneIndex = 0;
-        if (ids.length === 2) {
-            const cursor = 'cosmeticNext:' + room.id;
-            sceneIndex = triggeredSideActions[cursor] ? 1 : 0;
-            if (sceneIndex === 0) triggeredSideActions[cursor] = true;
-            else delete triggeredSideActions[cursor];
-        }
-        const scene = SIDE_DIALOGUES[ids[sceneIndex]];
+        const scene = getRoomSideScenes(room)[0];
         const qText = document.getElementById('question-text');
         const prompt = document.getElementById('response-prompt');
+        if (!scene) {
+            setSpeakerUI(room);
+            qText.innerText = 'Здесь уже всё осмотрено.';
+            prompt.innerText = 'Действие:';
+            highlightSelected();
+            return;
+        }
         setSpeakerUI(scene);
         qText.innerText = scene.q;
         prompt.innerText = 'Действие:';
@@ -6421,7 +6519,9 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         const completed = getRoomSideScenes(room, true).filter(scene => visitedRespect['side:' + scene.id]);
         const speaker = completed.length ? completed[Math.floor(Math.random() * completed.length)] : room;
         setSpeakerUI(speaker, parentHub);
-        const lines = room.id==='wc_4' && !roomDoorClosed(room) ? ['Уборная освободилась. Можно войти.'] : notices.length ? notices : speaker.avatar ? [
+        const lines = room.id==='wc_4' && !roomDoorClosed(room) ? ['Уборная освободилась. Можно войти.'] : notices.length ? notices : (speaker.speaker || room.speaker) === 'Владимир' ? [
+            "We've already talked. Good luck with your deal!"
+        ] : speaker.avatar ? [
             'Мы уже общались. Мне пора работать!',
             'Пока больше нечего рассказать. Удачи!',
             'Давай в другой раз, сейчас много работы.'
@@ -7527,7 +7627,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         },
         dino: {
             title: "🦖 БИТВА ЗА МАРЖУ: ПЕРЕГОВОРЫ ПО ЗАКУПКЕ",
-            rules: "<b>Цель:</b> перепрыгни 8 препятствий и верни до 15% маржи.<svg class=\"mg-illustration\" viewBox=\"0 0 480 108\" role=\"img\" aria-label=\"Динозаврик перепрыгивает препятствие\"><path d=\"M12 84H468\" stroke=\"#fff\" stroke-width=\"2\"/><g fill=\"#ef5350\"><rect x=\"218\" y=\"52\" width=\"22\" height=\"32\"/><rect x=\"412\" y=\"56\" width=\"28\" height=\"28\"/></g><path d=\"M68 64Q225 -65 330 76\" fill=\"none\" stroke=\"#a2f3ac\" stroke-dasharray=\"6 4\" stroke-width=\"2\"/><g fill=\"#4caf50\"><rect x=\"48\" y=\"61\" width=\"28\" height=\"23\"/><rect x=\"203\" y=\"15\" width=\"28\" height=\"23\" opacity=\".8\"/></g><g fill=\"#fff\"><rect x=\"68\" y=\"65\" width=\"4\" height=\"4\"/><rect x=\"223\" y=\"19\" width=\"4\" height=\"4\"/></g><g fill=\"#ffeb3b\" font-size=\"12\" font-weight=\"bold\" text-anchor=\"middle\"><text x=\"229\" y=\"48\">НАЦЕНКА!</text><text x=\"426\" y=\"51\">НДС!</text></g><text x=\"100\" y=\"100\" fill=\"#fff\" font-size=\"12\">ПРЫЖОК ДО ПРЕГРАДЫ</text></svg><b>SPACE / W / ↑ / ENTER / клик</b> — прыжок. Первый прыжок запускает забег; нажимай перед препятствием. Столкновение отнимает жизнь.<br>Цены уже выросли (−30% маржи). За пройденные препятствия возвращается часть маржи. <b>2 жизни</b> (3 с Кубиком Рубика).",
+            rules: "<b>Цель:</b> перепрыгни 13 препятствий и верни до 25% маржи.<svg class=\"mg-illustration\" viewBox=\"0 0 480 108\" role=\"img\" aria-label=\"Динозаврик перепрыгивает препятствие\"><path d=\"M12 84H468\" stroke=\"#fff\" stroke-width=\"2\"/><g fill=\"#ef5350\"><rect x=\"218\" y=\"52\" width=\"22\" height=\"32\"/><rect x=\"412\" y=\"56\" width=\"28\" height=\"28\"/></g><path d=\"M68 64Q225 -65 330 76\" fill=\"none\" stroke=\"#a2f3ac\" stroke-dasharray=\"6 4\" stroke-width=\"2\"/><g fill=\"#4caf50\"><rect x=\"48\" y=\"61\" width=\"28\" height=\"23\"/><rect x=\"203\" y=\"15\" width=\"28\" height=\"23\" opacity=\".8\"/></g><g fill=\"#fff\"><rect x=\"68\" y=\"65\" width=\"4\" height=\"4\"/><rect x=\"223\" y=\"19\" width=\"4\" height=\"4\"/></g><g fill=\"#ffeb3b\" font-size=\"12\" font-weight=\"bold\" text-anchor=\"middle\"><text x=\"229\" y=\"48\">НАЦЕНКА!</text><text x=\"426\" y=\"51\">НДС!</text></g><text x=\"100\" y=\"100\" fill=\"#fff\" font-size=\"12\">ПРЫЖОК ДО ПРЕГРАДЫ</text></svg><b>SPACE / W / ↑ / ENTER / клик</b> — прыжок. Первый прыжок запускает забег; нажимай перед препятствием. Столкновение отнимает жизнь.<br>Цены уже выросли (−30% маржи). За пройденные препятствия возвращается часть маржи. <b>2 жизни</b> (3 с Кубиком Рубика).",
             canvasWidth: 560,
             canvasHeight: 200,
             actionLabel: "ПРЫЖОК! [SPACE / W / ⬆]",
@@ -7603,6 +7703,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         statusEl.style.color = hasBonusItem ? "#2e7d32" : "#333";
 
         const btnEl = document.getElementById('minigame-action-btn');
+        btnEl.disabled = false;
         btnEl.className = 'btn-start';
         btnEl.innerText = "▶ СТАРТ МИНИ-ИГРЫ [ENTER / SPACE]";
 
@@ -7628,7 +7729,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         if (type === 'shaman') {
             SoundManager.stopAmbient();
             SoundManager.stopBGM();
-            SoundManager.playBGM(cfg.bgm, true, cfg.fallbackBgm || getDefaultWorldBGM());
+            // Drum music begins only after the preparation countdown.
         }
         mgCanvas.onmousemove = null;
         mgCanvas.onpointerdown = e => { if (e.isPrimary && e.button===0 && activeMinigame?.type==='dino' && activeMinigame.phase==='playing') { e.preventDefault(); handleMinigameAction(); } };
@@ -7687,12 +7788,9 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         if (st.type !== 'shaman') {
             SoundManager.stopAmbient();
             SoundManager.playBGM(cfg.bgm, true, cfg.fallbackBgm || getDefaultWorldBGM());
-        } else if (!SoundManager.currentBgmAudio && !SoundManager.pendingBgmAudio) {
-            // Retry on a user gesture only if the intro playback was blocked.
-            SoundManager.playBGM(cfg.bgm, true, cfg.fallbackBgm || getDefaultWorldBGM());
         }
 
-        st.phase = 'playing';
+        st.phase = st.type === 'shaman' ? 'countdown' : 'playing';
         document.getElementById('minigame-intro-panel').style.display = 'none';
         document.getElementById('minigame-result-panel').style.display = 'none';
 
@@ -7703,6 +7801,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         const statusEl = document.getElementById('minigame-status');
         const btnEl = document.getElementById('minigame-action-btn');
         btnEl.className = '';
+        btnEl.disabled = st.type === 'shaman';
         btnEl.innerText = cfg.actionLabel;
 
         if (st.type === 'container') {
@@ -7763,7 +7862,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
                 spawnTimer: 65,
                 speed: 5.1,
                 cleared: 0,
-                maxObstacles: 8,
+                maxObstacles: DINO_OBSTACLE_COUNT,
                 earnedMargin: 0,
                 invulnTimer: 0
             });
@@ -7851,7 +7950,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
                     if (st.running && !ob.counted && ob.x + ob.w < 60) {
                         ob.counted = true;
                         st.cleared++;
-                        st.earnedMargin = Math.min(15, Math.round((st.cleared / st.maxObstacles) * 15));
+                        st.earnedMargin = Math.min(DINO_MAX_MARGIN, Math.round((st.cleared / st.maxObstacles) * DINO_MAX_MARGIN));
                         SoundManager.playSFX('mg_dino_pass');
                     }
 
@@ -7923,7 +8022,10 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
                     }
                 }
                 if (st.flash > 0) st.flash--;
+                drawShamanField();
+            };
 
+            const drawShamanField = () => {
                 mctx.fillStyle = "#101622";
                 mctx.fillRect(0, 0, 560, 210);
 
@@ -7951,7 +8053,45 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
                 statusEl.innerText = `Ударов в ритм: ${st.hits} / ${st.goalHits}  |  Жизней: ${st.mgLives}`;
                 statusEl.style.color = st.mgLives === 1 ? "#d32f2f" : "#2e7d32";
             };
-            startFixedMinigameLoop(st, tick);
+
+            // 60 ticks per second: 2, 1, then START for half a second.
+            // No gameplay ticks or hits are allowed during this phase.
+            st.countdownTicks = 0;
+            const drawCountdown = () => {
+                drawShamanField();
+                mctx.save();
+                mctx.fillStyle = 'rgba(0,0,0,0.48)';
+                mctx.fillRect(0, 0, mgCanvas.width, mgCanvas.height);
+                const label = st.countdownTicks < 60 ? '2' : st.countdownTicks < 120 ? '1' : 'СТАРТ!';
+                mctx.font = `bold ${label === 'СТАРТ!' ? 64 : 96}px 'Courier New', Courier, monospace`;
+                mctx.textAlign = 'center';
+                mctx.textBaseline = 'middle';
+                mctx.lineWidth = 3;
+                mctx.strokeStyle = '#51431f';
+                mctx.fillStyle = '#e5c365';
+                mctx.strokeText(label, mgCanvas.width / 2, mgCanvas.height / 2);
+                mctx.fillText(label, mgCanvas.width / 2, mgCanvas.height / 2);
+                mctx.restore();
+            };
+            drawCountdown();
+            st.clock = { last: performance.now(), carry: 0 };
+            const countdownFrame = frameTime => {
+                if (gameState !== 'minigame' || activeMinigame !== st || st.phase !== 'countdown') return;
+                const previousTicks = st.countdownTicks;
+                st.countdownTicks += fixedStepCount(st.clock, frameTime);
+                if (st.countdownTicks >= 150) {
+                    st.phase = 'playing';
+                    btnEl.disabled = false;
+                    drawShamanField();
+                    SoundManager.playBGM(cfg.bgm, true, cfg.fallbackBgm || getDefaultWorldBGM());
+                    startFixedMinigameLoop(st, tick);
+                    return;
+                }
+                // Redraw only on a stage change; the underlying ring is frozen.
+                if (Math.floor(previousTicks / 60) !== Math.floor(st.countdownTicks / 60)) drawCountdown();
+                minigameAnimId = requestAnimationFrame(countdownFrame);
+            };
+            minigameAnimId = requestAnimationFrame(countdownFrame);
         }
     }
 
@@ -8587,10 +8727,20 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     // ОТРИСОВКА ОБЛАЧЕК В КООРДИНАТАХ ЭКРАНА
     // Рисуются над NPC поверх сцены, без проверки пересечений с игроком.
     // ========================================================================
+    function worldRenderOrigin() {
+        const pose = getWorldRenderPose();
+        // Snap only to physical display pixels, not to the old 400 px canvas.
+        return {
+            x: Math.round((worldViewport.width / 2 - pose.cameraX * ZOOM) * worldViewport.scaleX) / worldViewport.scaleX,
+            y: Math.round((worldViewport.height / 2 - WORLD_CAMERA_Y * ZOOM) * worldViewport.scaleY) / worldViewport.scaleY
+        };
+    }
+
     function getEntityScreenRect(entity) {
-        // Те же округления и трансформация камеры, что и у спрайтов в draw().
-        const x = canvas.width / 2 + (Math.floor(entity.x) + Math.floor(-cameraX)) * ZOOM;
-        const feet = canvas.height / 2 + (Math.floor(entity.y) + Math.floor(-WORLD_CAMERA_Y)) * ZOOM;
+        // Keep NPC speech aligned with the same camera origin as draw().
+        const origin = worldRenderOrigin();
+        const x = origin.x + Math.floor(entity.x) * ZOOM;
+        const feet = origin.y + Math.floor(entity.y) * ZOOM;
         return {
             x: x + Math.floor(-entity.w / 2) * ZOOM,
             y: feet - entity.h * ZOOM,
@@ -8645,8 +8795,8 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         // The corridor canvas is scaled by CSS. Keep speech text
         // in CSS pixels so its font matches normal dialogues on every screen.
         const box = canvas.getBoundingClientRect();
-        const scaleX = canvas.clientWidth / canvas.width;
-        const scaleY = canvas.clientHeight / canvas.height;
+        const scaleX = canvas.clientWidth / worldViewport.width;
+        const scaleY = canvas.clientHeight / worldViewport.height;
         const left = box.left + canvas.clientLeft;
         const top = box.top + canvas.clientTop;
         const bounds = {left: Math.max(0,left), top: Math.max(0,top),
@@ -8677,16 +8827,88 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     // ========================================================================
     // ОТРИСОВКА МИРА КОРИДОРА
     // ========================================================================
+    // Cache each original animation frame at its final physical display size.
+    // Source frames are isolated before scaling: neither neighbouring frames nor
+    // a fractional CSS rescale can change the pixels while the hero moves.
+    const playerRasterCache = { image: null, source: '', key: '', frames: new Map() };
+
+    function getPlayerRaster(ent, width, height) {
+        const sourceHeight = ent.sourceHeight || ent.h;
+        const key = `${width}:${height}:${ent.frameWidth}:${sourceHeight}`;
+        if (playerRasterCache.image !== ent.img || playerRasterCache.source !== ent.img.src || playerRasterCache.key !== key) {
+            playerRasterCache.image = ent.img;
+            playerRasterCache.source = ent.img.src;
+            playerRasterCache.key = key;
+            playerRasterCache.frames.clear();
+        }
+        const frame = Math.floor(ent.frame);
+        if (!playerRasterCache.frames.has(frame)) {
+            const source = document.createElement('canvas');
+            source.width = ent.frameWidth;
+            source.height = sourceHeight;
+            const sourceCtx = source.getContext('2d');
+            sourceCtx.imageSmoothingEnabled = false;
+            sourceCtx.drawImage(ent.img, frame * ent.frameWidth, 0, ent.frameWidth, sourceHeight,
+                0, 0, ent.frameWidth, sourceHeight);
+            const raster = document.createElement('canvas');
+            raster.width = width;
+            raster.height = height;
+            const rasterCtx = raster.getContext('2d');
+            rasterCtx.imageSmoothingEnabled = false;
+            rasterCtx.drawImage(source, 0, 0, width, height);
+            playerRasterCache.frames.set(frame, raster);
+        }
+        return playerRasterCache.frames.get(frame);
+    }
+
+    function drawPlayerSprite(ent, drawZoom, renderCameraX = getWorldRenderPose().cameraX) {
+        const scaleX = drawZoom * worldViewport.scaleX;
+        const scaleY = drawZoom * worldViewport.scaleY;
+        const centerX = Math.round(canvas.width / 2 + (ent.x - renderCameraX) * scaleX);
+        const feetY = Math.round(canvas.height / 2 + (ent.y - WORLD_CAMERA_Y) * scaleY);
+        const width = Math.max(1, Math.round(ent.w * scaleX));
+        const height = Math.max(1, Math.round(ent.h * scaleY));
+        const left = centerX - Math.floor(width / 2);
+        const top = feetY - height;
+
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, left, top);
+        ctx.imageSmoothingEnabled = false;
+        if (ent.img && ent.img.complete && ent.img.naturalWidth > 0) {
+            const raster = getPlayerRaster(ent, width, height);
+            if (ent.facing < 0) {
+                ctx.translate(width, 0);
+                ctx.scale(-1, 1);
+            }
+            // Exactly one cached pixel maps to one backing-store/display pixel.
+            ctx.drawImage(raster, 0, 0);
+        } else {
+            ctx.fillStyle = "blue";
+            ctx.fillRect(0, 0, width, height);
+        }
+        ctx.restore();
+    }
+
     function draw() {
+        if ((window.devicePixelRatio || 1) !== worldViewport.dpr) resizeWorldCanvasForFullscreen();
         if (gameState !== 'splash' && gameState !== 'menu' && gameState !== 'mode_select' && gameState !== 'end') {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.save();
+            ctx.setTransform(worldViewport.scaleX, 0, 0, worldViewport.scaleY, 0, 0);
             ctx.imageSmoothingEnabled = false;
-            ctx.translate(canvas.width / 2, canvas.height / 2);
+            const renderPose = getWorldRenderPose();
             const cutscene = gameState === 'cutscene_boris_escape' && activeBorisEscape?.showCorridor ? activeBorisEscape : null;
-            const drawZoom = cutscene ? Math.min(ZOOM, canvas.width / 165, canvas.height / 175) : ZOOM;
-            ctx.scale(drawZoom, drawZoom);
-            ctx.translate(Math.floor(-(cutscene ? cutscene.cameraX : cameraX)), Math.floor(-(cutscene ? cutscene.cameraY : WORLD_CAMERA_Y)));
+            const drawZoom = cutscene ? Math.min(ZOOM, worldViewport.width / 165, worldViewport.height / 175) : ZOOM;
+            if (cutscene) {
+                // Preserve the original framing of the scripted scene.
+                ctx.translate(worldViewport.width / 2, worldViewport.height / 2);
+                ctx.scale(drawZoom, drawZoom);
+                ctx.translate(Math.floor(-cutscene.cameraX), Math.floor(-cutscene.cameraY));
+            } else {
+                const origin=worldRenderOrigin();
+                ctx.translate(origin.x, origin.y);
+                ctx.scale(drawZoom, drawZoom);
+            }
             
             if (bgImage.complete && bgImage.naturalWidth > 0) {
                 ctx.drawImage(bgImage, 0, 0, BG_WIDTH, BG_HEIGHT);
@@ -8696,7 +8918,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
             }
 
             const renderables = cutscene ? [] : [
-                { img: playerImage, x: player.x, y: player.y, w: player.w, h: player.h, frame: player.frame, frameWidth: player.frameWidth, facing: player.facing }
+                { img: playerImage, x: renderPose.x, y: renderPose.y, w: player.w, h: player.h, frame: player.frame, frameWidth: player.frameWidth, facing: player.facing, isPlayer: true }
             ];
             if (cutscene && cutscene.visible && cutscene.img.complete && cutscene.img.naturalWidth > 0) {
                 renderables.push({...cutscene, frameWidth: cutscene.img.naturalWidth / 4, sourceHeight: cutscene.img.naturalHeight});
@@ -8711,16 +8933,22 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
             renderables.sort((a, b) => a.y - b.y);
 
             renderables.forEach(ent => {
+                if (ent.isPlayer) {
+                    drawPlayerSprite(ent, drawZoom, renderPose.cameraX);
+                    return;
+                }
+                const renderX=Math.floor(ent.x);
+                const renderY=Math.floor(ent.y);
                 if (ent.img && ent.img.complete && ent.img.naturalWidth > 0) {
                     ctx.save(); 
-                    ctx.translate(Math.floor(ent.x), Math.floor(ent.y));
+                    ctx.translate(renderX, renderY);
                     ctx.scale(ent.facing, 1);
                     const sx = Math.floor(ent.frame * ent.frameWidth);
                     ctx.drawImage(ent.img, sx, 0, ent.frameWidth, ent.sourceHeight || ent.h, Math.floor(-ent.w / 2), Math.floor(-ent.h), ent.w, ent.h);
                     ctx.restore();
                 } else {
                     ctx.fillStyle = "blue";
-                    ctx.fillRect(Math.floor(ent.x - ent.w / 2), Math.floor(ent.y - ent.h), ent.w, ent.h);
+                    ctx.fillRect(renderX + Math.floor(-ent.w / 2), renderY - ent.h, ent.w, ent.h);
                 }
             });
 
@@ -8735,17 +8963,44 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
 
     // Полноэкранный режим всего документа, включая HUD и все модальные окна.
     function clampWorldCamera(center) {
-        const halfVisibleWidth = Math.min(BG_WIDTH / 2, canvas.width / (2 * ZOOM));
+        const halfVisibleWidth = Math.min(BG_WIDTH / 2, worldViewport.width / (2 * ZOOM));
         return Math.max(halfVisibleWidth, Math.min(BG_WIDTH - halfVisibleWidth, center));
     }
 
-    function resizeWorldCanvasForFullscreen() {
-        const logicalWidth = Math.max(1, Math.round(canvas.height * canvas.clientWidth / Math.max(1, canvas.clientHeight)));
+    function resizeWorldCanvasForFullscreen(entry) {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const logicalWidth = Math.max(1, Math.round(WORLD_CANVAS_HEIGHT * rect.width / rect.height));
         const nextZoom = Math.max(BASE_ZOOM, logicalWidth / BG_WIDTH);
-        if (canvas.width === logicalWidth && ZOOM === nextZoom) return;
-        canvas.width = logicalWidth; ZOOM = nextZoom;
+        const dpr = window.devicePixelRatio || 1;
+        const measured = entry?.devicePixelContentBoxSize;
+        const pixels = measured && (measured[0] || measured);
+        const pixelWidth = Math.max(1, Math.round(pixels?.inlineSize || rect.width * dpr));
+        const pixelHeight = Math.max(1, Math.round(pixels?.blockSize || rect.height * dpr));
+        if (canvas.width === pixelWidth && canvas.height === pixelHeight &&
+            worldViewport.width === logicalWidth && ZOOM === nextZoom && worldViewport.dpr === dpr) return;
+        const projectionChanged = worldViewport.width !== logicalWidth || ZOOM !== nextZoom;
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+        worldViewport.width = logicalWidth;
+        worldViewport.scaleX = pixelWidth / logicalWidth;
+        worldViewport.scaleY = pixelHeight / WORLD_CANVAS_HEIGHT;
+        worldViewport.dpr = dpr;
+        ZOOM = nextZoom;
         ctx.imageSmoothingEnabled = false;
-        cameraX = clampWorldCamera(activeBorisEscape?.showCorridor ? activeBorisEscape.cameraX : player.x);
+        if (projectionChanged) cameraX = clampWorldCamera(activeBorisEscape?.showCorridor ? activeBorisEscape.cameraX : player.x);
+        resetWorldRenderHistory();
+    }
+
+    // Match fractional OS/browser scaling as closely as the browser permits.
+    // This also handles a fullscreen/viewport resize without replacing assets.
+    if (typeof ResizeObserver !== 'undefined') {
+        const worldCanvasObserver = new ResizeObserver(entries => {
+            const entry = entries.find(item => item.target === canvas);
+            if (entry) resizeWorldCanvasForFullscreen(entry);
+        });
+        try { worldCanvasObserver.observe(canvas, { box: 'device-pixel-content-box' }); }
+        catch { worldCanvasObserver.observe(canvas); }
     }
 
     const fullscreenButton = document.getElementById('fullscreen-btn');
@@ -8788,6 +9043,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     const STORAGE_SCENES = [['storage_stapler'],['storage_geology_inspect'],['storage_roclabs_inspect','storage_roclabs_scales'],['storage_office_manager_inspect','storage_office_manager_souvenirs']];
     let pendingMilestone=0, restartOrigin=null, finalWarningRoom=null, finaleReviewRoom=null, finalWarningIndex=0;
     let dossierSpread=0, dossierFromMenu=false, achievementIndex=0, pageTurnTimer=null, pageTurnEndTimer=null, pageTurning=false;
+    let rememberedDossierView = sanitizeDossierView(null);
     const PAGE_TURN_MS=680;
     let achievementCollection={};
     let toastQueue=[], toastTimer=null;
@@ -8900,7 +9156,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     // Persistent collection, branch-local progress and non-rollback run history.
     function achievementCount() { return ACHIEVEMENTS_V5.filter(a=>Object.hasOwn(achievementCollection,a.id)).length; }
     function completeSceneCount() { return Object.keys(SIDE_DIALOGUES).filter(id=>visitedRespect['side:'+id]).length; }
-    function perfectGamesCount() { return Object.entries(REPORT_MINIGAMES).filter(([id,cfg])=>runStats.minigames[id]?.won && runStats.minigames[id].count===cfg[2]).length; }
+    function perfectGamesCount() { return Object.entries(REPORT_MINIGAMES).filter(([id,cfg])=>runStats.minigames[id]?.won && runStats.minigames[id].count===(runStats.minigames[id].max ?? cfg[2])).length; }
     function storageCount() { return STORAGE_SCENES.filter(ids=>ids.some(id=>visitedRespect['side:'+id])).length; }
     function roomCount() { return rooms.filter(r=>runStats.roomsVisited.includes(getRoomKey(r))).length; }
     function toiletCount() { return rooms.filter(r=>/^wc_/.test(r.id||'') && runStats.roomsVisited.includes(getRoomKey(r))).length; }
@@ -8935,9 +9191,9 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         if (finishing && lives>0) Object.assign(tests,{
             genius:!runStats.partial && runStats.criticalErrors===0 && runStats.lifeLosses===0 && runStats.firings===0,
             lucky:lives===1,
-            soul_of_team:respectProgress>=100,
+            soul_of_team:respectProgress>=95,
             sales_shark:marginProgress>=95,
-            employee_of_month:marginProgress>=95 && respectProgress>=100,
+            employee_of_month:marginProgress>=95 && respectProgress>=95,
             sherlock:investigationResult==='proved',
             insider:runStats.historyKnown && runStats.initialMode==='employee' && !runStats.usedRookie && gameMode==='employee',
             irreplaceable:runStats.historyKnown && runStats.firings===0 && runStats.restores===0,
@@ -8961,7 +9217,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     function achievementProgress(id) {
         if (id==='legend') return [ACHIEVEMENTS_V5.filter(a=>a.id!=='legend' && Object.hasOwn(achievementCollection,a.id)).length,22];
         if (dossierFromMenu) return null;
-        return ({gamer:[perfectGamesCount(),4],talker:[completeSceneCount(),Object.keys(SIDE_DIALOGUES).length],collector:[runStats.foundItems.length,Object.keys(ITEMS_DATABASE).length],detective:[PLAYER_INVENTORY.clues.length,Object.keys(CLUES_DATABASE).length],tour_guide:[roomCount(),rooms.length],curious:[objectCount(),objects.length],storekeeper:[storageCount(),4],sanitary_inspector:[toiletCount(),5],sales_shark:[marginProgress,95],soul_of_team:[respectProgress,100]})[id]||null;
+        return ({gamer:[perfectGamesCount(),4],talker:[completeSceneCount(),Object.keys(SIDE_DIALOGUES).length],collector:[runStats.foundItems.length,Object.keys(ITEMS_DATABASE).length],detective:[PLAYER_INVENTORY.clues.length,Object.keys(CLUES_DATABASE).length],tour_guide:[roomCount(),rooms.length],curious:[objectCount(),objects.length],storekeeper:[storageCount(),4],sanitary_inspector:[toiletCount(),5],sales_shark:[marginProgress,95],soul_of_team:[respectProgress,95]})[id]||null;
     }
     function achievementIcon(a) {
         const unlocked=Object.hasOwn(achievementCollection,a.id), img=document.createElement('img');
@@ -8992,8 +9248,18 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
         const title=document.createElement('h3'); title.textContent=secret?'???':a.name;
         const desc=document.createElement('p'); desc.textContent=secret?'Секретное достижение. Условие пока неизвестно.':a.condition;
         const status=document.createElement('strong'); status.className=unlocked?'achievement-unlocked':'achievement-locked'; status.textContent=unlocked?'ДОСТИЖЕНИЕ ПОЛУЧЕНО':'НЕ ПОЛУЧЕНО';
-        el.append(img,title,desc,status);
-        if (unlocked) { const date=document.createElement('p'); date.textContent='Дата получения: '+new Date(achievementCollection[a.id].at).toLocaleDateString('ru-RU'); el.append(date); }
+        el.append(img,title);
+        if (!secret) {
+            const flavor=document.createElement('p'); flavor.className='achievement-description'; flavor.textContent=a.description;
+            el.append(flavor);
+        }
+        el.append(desc,status);
+        if (unlocked) {
+            const date=document.createElement('p'), earnedAt=new Date(achievementCollection[a.id].at);
+            date.className='achievement-earned-at';
+            date.textContent='Дата и время получения: '+earnedAt.toLocaleDateString('ru-RU')+' '+earnedAt.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+            el.append(date);
+        }
         else if (!secret) { const value=achievementProgress(a.id); if (value) {
             const t=document.createElement('p'); t.textContent=`Прогресс: ${formatStatNumber(value[0])}/${value[1]}${['sales_shark','soul_of_team'].includes(a.id)?'%':''}`;
             const track=document.createElement('div'); track.className='achievement-progress-track'; const fill=document.createElement('div'); fill.style.width=`${Math.min(100,value[0]/value[1]*100)}%`; track.append(fill); el.append(t,track);
