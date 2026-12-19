@@ -1662,21 +1662,93 @@
         .mg-controls b { white-space:normal; }
         @media(max-width:520px){.mg-controls{gap:4px 6px;font-size:12px;}}
         @media(max-width:650px) { #guide-action-hint,#training-skip-hint { font-size:12px; } }
+
+        /* H7.10.7: wide loading-only layout, using the existing corporate header color. */
+        #splash-layer.startup-loading { cursor: default; }
+        #splash-layer.startup-loading #splash-box {
+            --px-pad-x: clamp(12px, 2.5vw, 36px); --px-pad-y: clamp(20px, 3vh, 30px);
+            width: calc(66.6667vw + 2 * var(--px-pad-x) + 8px); max-width: calc(100vw - 24px);
+            padding: var(--px-pad-y) var(--px-pad-x);
+        }
+        #startup-loading[hidden], #startup-audio-prompt[hidden], #startup-retry[hidden] { display: none !important; }
+        #startup-loading { width: 100%; max-width: 100%; }
+        #startup-title { font-size: 19px; font-weight: bold; color: #343b35; letter-spacing: 1px; }
+        /* H7.10.9: 300x45 sprite sheet, three horizontal 100x45 frames. */
+        #startup-track { --startup-progress: 0%; --startup-marker-width: min(200px, 50%);
+            /* Keep the leading edge of the fill beneath the container. */
+            --startup-container-anchor: calc(var(--startup-marker-width) * 0.25);
+            position: relative; height: 30px;
+            margin: max(34px, calc(var(--startup-marker-width) * 0.45 - 16px)) 0 12px; box-sizing: border-box;
+            border: 0; border-radius: 0; background: #433e32; box-shadow: none; overflow: visible; }
+        #startup-fill { height: 100%; width: var(--startup-progress); background: #526b60; }
+        #startup-marker-frame { position: absolute; width: var(--startup-marker-width); aspect-ratio: 100 / 45;
+            left: clamp(0px, calc(var(--startup-progress) - var(--startup-container-anchor)), calc(100% - var(--startup-marker-width)));
+            bottom: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+        #startup-marker { position: absolute; display: block; left: 0; top: 0; width: 100%; height: 100%;
+            object-fit: contain; object-position: center bottom; image-rendering: pixelated; pointer-events: none; }
+        #startup-marker.startup-sprite-sheet { width: 300%; height: 100%; object-fit: fill;
+            animation: startupDeerWalk 500ms steps(3, end) infinite; }
+        @keyframes startupDeerWalk {
+            from { transform: translateX(0); }
+            to { transform: translateX(-100%); }
+        }
+        #startup-fill, #startup-marker-frame { transition: width 150ms linear, left 150ms linear; }
+        #startup-percent { font-size: 26px; font-weight: bold; font-variant-numeric: tabular-nums; color: #584523; }
+        #startup-status { margin-top: 6px; min-height: 2.8em; font-size: 15px; line-height: 1.4; color: #4a514b; overflow-wrap: anywhere; }
+        #startup-retry { margin-top: 10px; width: 100%; padding: 10px 12px; }
+        @media (max-width: 600px) {
+            #splash-layer.startup-loading #splash-box { width: calc(100vw - 24px); }
+            #startup-title { font-size: 17px; }
+            #startup-status { font-size: 13px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #startup-fill, #startup-marker-frame { transition: none; }
+            #startup-marker.startup-sprite-sheet { animation: none; transform: none; }
+        }
+
+        /* H7.10.8: decorative Christmas garlands, independent of the window layout. */
+        .holiday-garland {
+            position: absolute; z-index: 4; display: block; overflow: visible;
+            pointer-events: none !important; user-select: none;
+        }
+        .holiday-garland[hidden] { display: none !important; }
+        .holiday-light {
+            animation: holidayTwinkle var(--holiday-duration, 4s) ease-in-out var(--holiday-delay, 0s) infinite alternate;
+        }
+        @keyframes holidayTwinkle {
+            0%, 14% { opacity: .73; }
+            68%, 100% { opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) { .holiday-light { animation: none; } }
 </style>
 </head>
 <body>
 
     <!-- СТАРТОВАЯ ЗАСТАВКА ДЛЯ ВКЛЮЧЕНИЯ ЗВУКА -->
-    <div id="splash-layer" onclick="dismissSplash()">
+    <div id="splash-layer" class="startup-loading" onclick="dismissSplash()">
         <div id="splash-box">
             <h1>ИнПроТех: Сделка Века</h1>
-            <p>Для корректной работы фоновой музыки и звуковых эффектов нажмите в любое место экрана</p>
-            <div id="splash-prompt">▶ НАЖМИТЕ, ЧТОБЫ ВОЙТИ В ОФИС</div>
+            <div id="startup-loading">
+                <div id="startup-title">ЗАГРУЗКА ИГРЫ</div>
+                <div id="startup-track" role="progressbar" aria-label="Загрузка ресурсов игры" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="startup-fill"></div>
+                    <div id="startup-marker-frame" aria-hidden="true">
+                        <img id="startup-marker" src="ui/loading_marker.png" alt="" onload="this.classList.toggle('startup-sprite-sheet',this.naturalWidth===300&amp;&amp;this.naturalHeight===45);this.style.visibility=''" onerror="this.style.visibility='hidden'">
+                    </div>
+                </div>
+                <div id="startup-percent">0%</div>
+                <div id="startup-status" role="status" aria-live="polite">Согласовываем техническое задание…</div>
+                <button id="startup-retry" type="button" class="btn" hidden>ПОВТОРИТЬ ЗАГРУЗКУ</button>
+            </div>
+            <div id="startup-audio-prompt" hidden>
+                <p>Для корректной работы фоновой музыки и звуковых эффектов нажмите в любое место экрана</p>
+                <div id="splash-prompt">▶ НАЖМИТЕ, ЧТОБЫ ВОЙТИ В ОФИС</div>
+            </div>
         </div>
     </div>
 
     <!-- ГЛАВНОЕ МЕНЮ -->
-    <div id="menu-layer">
+    <div id="menu-layer" inert>
         <img id="menu-bg" src="room_start.png" alt="Start BG">
         <div id="menu-audio-panel" onclick="event.stopPropagation()">
             <button id="menu-mute-btn" onclick="handleMenuAudioClick(event)" title="Музыка меню (M)">🔊 Музыка: ВКЛ</button>
@@ -2400,7 +2472,7 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
         }
     };
 
-    SoundManager.init();
+    SoundManager.loadVolumeSettings(); // Actual media initialization follows the preloader.
     window.addEventListener('pointerdown', () => SoundManager.retryPhoneOnGesture(), true);
     window.addEventListener('keydown', () => SoundManager.retryPhoneOnGesture(), true);
 
@@ -2488,12 +2560,15 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
     const borisOldNpcImage = new Image(); borisOldNpcImage.src = 'boris_old_npc.png';
     const borisUnmaskSheet = new Image(); borisUnmaskSheet.src = 'pers/boris_sprite.png';
 
+    let startupReady = false;
     let gameState = 'splash';
     let insideRoom = false;
     let previousGameState = 'world';
 
     function dismissSplash() {
-        if (gameState !== 'splash') return;
+        if (gameState !== 'splash' || !startupReady) return;
+        document.getElementById('menu-layer').inert = false;
+        clearPressedKeys();
         const splash = document.getElementById('splash-layer');
         if (splash) splash.style.display = 'none';
         gameState = 'menu';
@@ -2999,6 +3074,10 @@ playSFX(key, volScale = 1.0, onEnded = null, playbackRate = 1.0) {
         if (e.code === 'Backspace' && e.repeat) return;
 
         if (gameState === 'splash') {
+            if (!startupReady) {
+                if (!e.repeat && ['Enter','NumpadEnter','Space'].includes(e.code) && !document.getElementById('startup-retry').hidden) document.getElementById('startup-retry').click();
+                return;
+            }
             if (!e.repeat) dismissSplash();
             return;
         }
@@ -3236,15 +3315,44 @@ else if (gameState === 'end') {
     // ========================================================================
     const PRELOADED_IMAGES = {};
 
-    function preloadAllGameImages() {
+    function collectGameImageUrls() {
         const urls = new Set([
-            'background.png', 'room_start.png', 'room_pause.png',
-            'bad_end.png', 'good_end.png', 'boris.png',
-            'pers/ovcharenko.png', 'pers/kulikova.png',
-            'pers/avatar_boris.png', 'pers/avatar_boris_old.png',
-            'pers/boris_sprite.png', 'pers/muhamadeev.png', 'pers/timraliev.png',
-            'pers/gutianskaiy.png', 'pers/Jukov.png', 'pers/avatar_player.png',
-            'items/edinorog.png'
+            "achievements/burnout.png", "achievements/collector.png", "achievements/curious.png", "achievements/detective.png",
+            "achievements/employee_of_month.png", "achievements/food_for_thought.png", "achievements/gamer.png", "achievements/genius.png",
+            "achievements/insider.png", "achievements/irreplaceable.png", "achievements/legend.png", "achievements/lucky.png",
+            "achievements/phoenix.png", "achievements/royal_break.png", "achievements/sales_shark.png", "achievements/sanitary_inspector.png",
+            "achievements/secret_locked.png", "achievements/server_reset.png", "achievements/sherlock.png", "achievements/soul_of_team.png",
+            "achievements/storekeeper.png", "achievements/talker.png", "achievements/tour_guide.png", "achievements/unicorn_magic.png",
+            "background.png", "bad_end.png", "boris.png", "boris_old_npc.png",
+            "good_end.png", "icons/checkpoint.svg", "icons/invent.png", "icons/live.png",
+            "icons/live_no.png", "icons/pause.png", "items/Oreo.png", "items/bear.png",
+            "items/corona.png", "items/dogovor.png", "items/doktrash.png", "items/edinorog.png",
+            "items/iplog.png", "items/kakat.png", "items/korobka.png", "items/kub.png",
+            "items/letter.png", "items/marshrut.png", "items/nightlog.png", "items/pen.png",
+            "items/propusk.png", "items/rainbow.png", "items/shtamp.png", "items/spravka.png",
+            "items/tz.png", "items/zamena.png", "npc1.png", "npc2.png",
+            "npc3.png", "objects/best_deal.png", "objects/cooler.png", "objects/deputy_director_sign.png",
+            "objects/exhibition_photo.png", "objects/exhibition_photo_2.png", "objects/exhibition_photo_3.png", "objects/mirror.png",
+            "objects/sales_plan.png", "objects/team_photo.png", "pers/Belov.png", "pers/FadinaEV.png",
+            "pers/Gazzaev.png", "pers/Gorvachev.png", "pers/Hramov.png", "pers/Jukov.png",
+            "pers/Jukovskaia.png", "pers/Knyazev.png", "pers/Kokonkov.png", "pers/Kulpina.png",
+            "pers/PershinaAV.png", "pers/Shumeiko.png", "pers/Tereshonkov.png", "pers/Tumanova.png",
+            "pers/Vasiliadi.png", "pers/abramova.png", "pers/arutunian.png", "pers/avatar_boris.png",
+            "pers/avatar_boris_old.png", "pers/avatar_player.png", "pers/boris_sprite.png", "pers/dostavka.png",
+            "pers/gutianskaiy.png", "pers/kalinkin.png", "pers/klimovski.png", "pers/kostukova.png",
+            "pers/kulikova.png", "pers/latipova.png", "pers/malishevshki.png", "pers/mishenko.png",
+            "pers/mitsa.png", "pers/muhamadeev.png", "pers/ovcharenko.png", "pers/pak.png",
+            "pers/riaposova.png", "pers/shamrai.png", "pers/telefon.png", "pers/timraliev.png",
+            "pers/udaratin.png", "pers/vinogradov.png", "pers/yakovleva.png", "player.png",
+            "room_pause.png", "room_start.png", "rooms/room_accounting.png", "rooms/room_ceo.png",
+            "rooms/room_dev_dir.png", "rooms/room_entrance.png", "rooms/room_geology.png", "rooms/room_hr.png",
+            "rooms/room_it.png", "rooms/room_kitchen.png", "rooms/room_lab.png", "rooms/room_legal.png",
+            "rooms/room_logistics.png", "rooms/room_lounge.png", "rooms/room_meeting.png", "rooms/room_pal.png",
+            "rooms/room_procurement.png", "rooms/room_projects.png", "rooms/room_roclabs.png", "rooms/room_sales_dir.png",
+            "rooms/room_server.png", "rooms/room_storage_office_manager.png", "rooms/room_storage_roclabs.png", "rooms/room_wardrobe_1.png",
+            "rooms/room_wardrobe_2.png", "rooms/room_wc_2.png", "rooms/room_wc_3.png", "rooms/room_wc_4.png",
+            "rooms/room_wc_5.png", "spy.png", "ui/favicon.png", "ui/loading_marker.png",
+            "ui/paperclip.png"
         ]);
 
         if (typeof ITEMS_DATABASE !== 'undefined') {
@@ -3305,13 +3413,345 @@ else if (gameState === 'end') {
             });
         }
 
-        urls.forEach(url => {
-            if (!url) return;
-            const img = new Image();
-            img.src = url;
-            if (img.decode) img.decode().catch(() => {});
-            PRELOADED_IMAGES[url] = img;
+        if (typeof ACHIEVEMENTS_V5 !== 'undefined') ACHIEVEMENTS_V5.forEach(a => { if (a.img) urls.add(a.img); });
+        return [...urls].filter(url => typeof url === 'string' && url.length > 0);
+    }
+
+    // Assets missing from the original distribution are optional. If supplied on the
+    // hosted site, they are loaded exactly like all other sounds.
+    const STARTUP_OPTIONAL_SOUNDS = new Set([
+        'bgm_minigame_container','bgm_tension','inv_open','mg_container_miss',
+        'mg_container_pick','mg_container_place','mg_container_rotate','obj_cooler',
+        'obj_interact','reveal_spy','tutorial_pop','ui_cancel','ui_pause'
+    ]);
+    // Earlier versions deliberately allow these replaceable illustrations to be absent.
+    const STARTUP_OPTIONAL_IMAGES = new Set([
+        'room_pause.png','rooms/room_server.png','rooms/room_storage_office_manager.png',
+        'rooms/room_storage_roclabs.png','rooms/room_wc_2.png','rooms/room_wc_3.png',
+        'rooms/room_wc_4.png','rooms/room_wc_5.png','objects/deputy_director_sign.png',
+        'objects/exhibition_photo_2.png','objects/exhibition_photo_3.png','ui/loading_marker.png'
+    ]);
+    const STARTUP_AUDIO_SOURCES = {...SoundManager.manifest};
+    const startupCompleted = new Map();
+    let startupLoading = false;
+    // Never show more than the actual loaded percentage, or finish before 3 s.
+    const STARTUP_MIN_MS = 3000, STARTUP_COMPLETE_HOLD_MS = 500;
+    let startupPresentationStartedAt = null;
+    let startupProgressTimer = null;
+    let startupActualPercent = 0, startupDisplayedPercent = -1;
+    let startupProgressFailures = 0, startupResourcesReady = false;
+    const STARTUP_TIMEOUT_MS = 90000;
+    const STARTUP_PARALLEL = 8;
+
+    function startupImageRefs() {
+        return {
+            'background.png': bgImage, 'player.png': playerImage,
+            'npc1.png': npc1Image, 'npc2.png': npc2Image, 'npc3.png': npc3Image,
+            'spy.png': spyImage, 'boris.png': borisImage, 'boris_old_npc.png': borisOldNpcImage,
+            'pers/boris_sprite.png': borisUnmaskSheet,
+            'room_start.png': document.getElementById('menu-bg'),
+            'room_pause.png': document.getElementById('pause-bg'),
+            'ui/loading_marker.png': document.getElementById('startup-marker')
+        };
+    }
+    function preloadStartupImage(url) {
+        return new Promise((resolve,reject) => {
+            let img = startupImageRefs()[url] || PRELOADED_IMAGES[url] || new Image();
+            // Retry failed existing elements by reassigning the original URL.
+            const restart = !img.getAttribute('src') || (img.complete && !img.naturalWidth);
+            let done = false;
+            const finish = (error) => {
+                if (done) return; done = true;
+                clearTimeout(timer); img.removeEventListener('load', onLoad); img.removeEventListener('error', onError);
+                if (error) { reject(error); return; }
+                if (url==='ui/loading_marker.png') img.style.visibility='';
+                if (url==='room_pause.png') img.style.display='';
+                PRELOADED_IMAGES[url] = img; resolve();
+            };
+            const onLoad = () => {
+                if (!img.naturalWidth) { finish(new Error('Invalid image: '+url)); return; }
+                if (typeof img.decode === 'function') img.decode().then(() => finish(), () => finish(new Error('Cannot decode: '+url)));
+                else finish();
+            };
+            const onError = () => finish(new Error('Image unavailable: '+url));
+            const timer = setTimeout(() => finish(new Error('Image timeout: '+url)), STARTUP_TIMEOUT_MS);
+            img.addEventListener('load', onLoad); img.addEventListener('error', onError);
+            if (restart) { img.removeAttribute('src'); img.src = url; }
+            if (img.complete && img.naturalWidth) onLoad();
         });
+    }
+    async function preloadStartupGraphic(url) {
+        try { await preloadStartupImage(url); return {}; }
+        catch (error) {
+            if (!STARTUP_OPTIONAL_IMAGES.has(url)) throw error;
+            if (location.protocol==='file:') return {missing:true};
+            // Do not mistake a temporary network outage for an intentionally absent image.
+            const controller=new AbortController();
+            const timer=setTimeout(()=>controller.abort(),STARTUP_TIMEOUT_MS);
+            try {
+                const response=await fetch(url,{method:'HEAD',cache:'default',signal:controller.signal});
+                if ([404,410].includes(response.status) || (response.ok && (response.headers.get('content-type')||'').includes('text/html'))) return {missing:true};
+            } finally { clearTimeout(timer); }
+            throw error;
+        }
+    }
+    function preloadLocalStartupSound(key,url) {
+        // file:// cannot use fetch in Chromium. Local files are already on disk.
+        return new Promise((resolve,reject) => {
+            const audio = new Audio(); audio.preload = 'auto';
+            let settled = false;
+            const finish = (error,missing=false) => {
+                if (settled) return; settled=true; clearTimeout(timer);
+                audio.removeEventListener('canplaythrough',ready); audio.removeEventListener('error',failed);
+                if (error) reject(error); else resolve(missing?{missing:true}:{localAudio:audio});
+            };
+            const ready = () => finish();
+            const failed = () => STARTUP_OPTIONAL_SOUNDS.has(key) ? finish(null,true) : finish(new Error('Audio unavailable: '+url));
+            const timer=setTimeout(() => finish(new Error('Audio timeout: '+url)), STARTUP_TIMEOUT_MS);
+            audio.addEventListener('canplaythrough',ready); audio.addEventListener('error',failed); audio.src=url; audio.load();
+        });
+    }
+    async function preloadStartupSound(key,url) {
+        if (location.protocol === 'file:') return preloadLocalStartupSound(key,url);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(),STARTUP_TIMEOUT_MS);
+        try {
+            // Download the whole file, not just the metadata/first audio range.
+            const response = await fetch(url,{cache:'default',signal:controller.signal});
+            const mime = (response.headers.get('content-type') || '').toLowerCase();
+            if (STARTUP_OPTIONAL_SOUNDS.has(key) && ([404,410].includes(response.status) || (response.ok && mime.includes('text/html')))) return {missing:true};
+            if (!response.ok || response.status === 206 || mime.includes('text/html')) throw new Error('Audio unavailable: '+url+' ('+response.status+')');
+            const blob = await response.blob();
+            if (!blob.size) throw new Error('Empty audio: '+url);
+            // Keep the entire compressed audio in memory; subsequent Audio() calls
+            // use these object URLs without network/range requests.
+            const typed = blob.type.startsWith('audio/') ? blob : new Blob([blob],{type:url.endsWith('.wav')?'audio/wav':'audio/mpeg'});
+            return {objectUrl:URL.createObjectURL(typed)};
+        } finally { clearTimeout(timer); }
+    }
+    function startupProgressMessage(percent) {
+        if (percent >= 100) return 'Сделка согласована!';
+        if (percent >= 80) return 'Получаем последнюю подпись…';
+        if (percent >= 60) return 'Запрягаем оленей…';
+        if (percent >= 40) return 'Согласовываем договор…';
+        if (percent >= 20) return 'Запрашиваем коммерческие предложения…';
+        return 'Согласовываем техническое задание…';
+    }
+    function showStartupProgress(total,failed=0) {
+        const completed = startupCompleted.size;
+        const absent = [...startupCompleted.values()].filter(result => result.missing).length;
+        const availableTotal = total-absent;
+        const loaded = completed-absent;
+        startupActualPercent = availableTotal ? Math.floor(100*loaded/availableTotal) : 100;
+        startupProgressFailures = failed;
+        renderStartupProgress();
+    }
+    function renderStartupProgress() {
+        if (startupPresentationStartedAt === null) return;
+        const elapsed = Math.max(0, performance.now()-startupPresentationStartedAt);
+        const timeLimit = Math.min(100, Math.floor(100*elapsed/STARTUP_MIN_MS));
+        const percent = Math.max(startupDisplayedPercent, Math.min(startupActualPercent,
+            startupProgressFailures ? 100 : timeLimit, startupResourcesReady ? 100 : 99));
+        if (percent !== startupDisplayedPercent) {
+            startupDisplayedPercent=percent;
+            const track = document.getElementById('startup-track');
+            track.style.setProperty('--startup-progress',percent+'%');
+            track.setAttribute('aria-valuenow',String(percent));
+            document.getElementById('startup-percent').textContent=percent+'%';
+        }
+        const message = startupProgressFailures
+            ? 'Не удалось загрузить ресурсов: '+startupProgressFailures+'. Проверьте соединение и повторите.'
+            : startupProgressMessage(percent);
+        const status=document.getElementById('startup-status');
+        if (status.textContent !== message) status.textContent=message;
+    }
+    function stopStartupProgressTimer() {
+        if (startupProgressTimer !== null) clearInterval(startupProgressTimer);
+        startupProgressTimer=null;
+    }
+    async function startGamePreloader() {
+        if (startupLoading || startupReady) return;
+        startupLoading=true;
+        if (startupPresentationStartedAt === null) startupPresentationStartedAt=performance.now();
+        stopStartupProgressTimer();
+        startupProgressTimer=setInterval(renderStartupProgress,33);
+        const retry=document.getElementById('startup-retry'); retry.hidden=true;
+        const title=document.getElementById('startup-title'); title.textContent='ЗАГРУЗКА ИГРЫ';
+        const jobs=[
+            ...collectGameImageUrls().map(url=>({id:'image:'+url,url,type:'image'})),
+            ...Object.entries(STARTUP_AUDIO_SOURCES).map(([key,url])=>({id:'audio:'+key,key,url,type:'audio'}))
+        ];
+        const pending=jobs.filter(job=>!startupCompleted.has(job.id));
+        const failures=[];
+        showStartupProgress(jobs.length);
+        let next=0;
+        async function worker() {
+            while (next<pending.length) {
+                const job=pending[next++];
+                try {
+                    const result=job.type==='image' ? await preloadStartupGraphic(job.url) : await preloadStartupSound(job.key,job.url);
+                    startupCompleted.set(job.id,result);
+                    if (result.missing) console.info('EnProTech: optional resource not supplied:',job.url);
+                } catch(error) {
+                    failures.push(job.url); console.warn('EnProTech: preload failed:',job.url,error);
+                }
+                showStartupProgress(jobs.length);
+            }
+        }
+        await Promise.all(Array.from({length:Math.min(STARTUP_PARALLEL,pending.length)},()=>worker()));
+        if (failures.length) {
+            startupLoading=false; title.textContent='ОШИБКА ЗАГРУЗКИ';
+            stopStartupProgressTimer();
+            showStartupProgress(jobs.length,failures.length); retry.hidden=false; return;
+        }
+        // Only change playback sources once all required resources are ready.
+        for (const [key,url] of Object.entries(STARTUP_AUDIO_SOURCES)) {
+            const result=startupCompleted.get('audio:'+key);
+            if (result?.objectUrl) SoundManager.manifest[key]=result.objectUrl;
+            else if (result?.missing) {
+                // Preserve fallback music and prevent repeat requests for absent SFX.
+                SoundManager.failedKeys[key]=true;
+                delete SoundManager.manifest[key];
+            }
+        }
+        SoundManager.init();
+        // On local-file launches reuse the already prepared phone and shaman audio.
+        for (const [key] of Object.entries(STARTUP_AUDIO_SOURCES)) {
+            const audio=startupCompleted.get('audio:'+key)?.localAudio;
+            if (!audio) continue;
+            if (key==='bgm_minigame_shaman') SoundManager.preloadedShaman=audio;
+            else if (!key.startsWith('bgm_')) SoundManager.sfxCache[key]=audio;
+        }
+        updateAudioButtonsUI();
+        clearPressedKeys();
+        startupResourcesReady=true;
+        showStartupProgress(jobs.length);
+        // Smooth cached launches without delaying genuine slow downloads.
+        let remaining=STARTUP_MIN_MS-(performance.now()-startupPresentationStartedAt);
+        while (remaining>0) {
+            await new Promise(resolve=>setTimeout(resolve,Math.ceil(remaining)));
+            remaining=STARTUP_MIN_MS-(performance.now()-startupPresentationStartedAt);
+        }
+        renderStartupProgress();
+        stopStartupProgressTimer();
+        // Keep the 100% state and the final joke visible after all resources are ready.
+        await new Promise(resolve=>setTimeout(resolve,STARTUP_COMPLETE_HOLD_MS));
+        startupReady=true; startupLoading=false;
+        document.getElementById('startup-loading').hidden=true;
+        document.getElementById('startup-audio-prompt').hidden=false;
+        document.getElementById('splash-layer').classList.remove('startup-loading');
+    }
+    document.getElementById('startup-retry').addEventListener('click',event=>{
+        event.stopPropagation(); startGamePreloader();
+    });
+
+    // H7.10.8. Change true to false after the holidays to disable all window garlands.
+    const HOLIDAY_MODE = true;
+    function initHolidayGarlands() {
+        if (!HOLIDAY_MODE) return;
+        // Explicit allowlist: no dossier, dialogues, map, game/mini-game overlays or loading screen.
+        const targets=['menu-box','mode-select-box','pause-box','splash-box'];
+        const ns='http://www.w3.org/2000/svg';
+        function svgElement(tag,attrs={}) {
+            const node=document.createElementNS(ns,tag);
+            for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,String(value));
+            return node;
+        }
+        const entries=targets.map(id=>{
+            const box=document.getElementById(id);
+            const layer=box.parentElement;
+            const svg=svgElement('svg',{'class':'holiday-garland','aria-hidden':'true','focusable':'false','data-holiday-for':id});
+            svg.setAttribute('hidden','');
+            layer.appendChild(svg);
+            return {box,layer,svg,width:0,height:0};
+        });
+        const colors=[['#ed6254','#ad3630','#ffd8b9'],['#f5cb4d','#a77c20','#fff3b1'],
+            ['#72cf8c','#397447','#d4ffe0'],['#6fa9ed','#385c9b','#dcecff']];
+        function rebuild(entry,w,h) {
+            const {svg}=entry;
+            // Fixed-size lamps; the wire bends and wraps across the current window edges.
+            const d=`M -3 22
+                C -12 3 6 -12 28 -4 C 47 4 29 18 20 6 C 10 -8 42 -11 62 -4
+                C ${w*.18} 9 ${w*.27} -8 ${w*.34} -2
+                C ${w*.41} 7 ${w*.43} 10 ${w*.52} 1
+                C ${w*.61} -10 ${w*.66} -6 ${w*.72} 1
+                C ${w*.78} 7 ${w*.84} -9 ${w-30} -3
+                C ${w-8} -12 ${w+13} 1 ${w+4} 17
+                C ${w-15} 35 ${w+12} 41 ${w+5} 52
+                C ${w-7} ${h*.24} ${w+11} ${h*.30} ${w+3} ${h*.37}
+                C ${w-10} ${h*.47} ${w+11} ${h*.53} ${w+1} ${h*.59}
+                C ${w-10} ${h*.68} ${w+13} ${h*.75} ${w+3} ${h-39}
+                C ${w-13} ${h-20} ${w+10} ${h-8} ${w-4} ${h+2}
+                C ${w-19} ${h+13} ${w-39} ${h-9} ${w-59} ${h-1}
+                C ${w*.82} ${h+8} ${w*.72} ${h-11} ${w*.66} ${h-2}
+                C ${w*.59} ${h+9} ${w*.51} ${h+8} ${w*.46} ${h-2}
+                C ${w*.38} ${h-11} ${w*.33} ${h+8} ${w*.26} ${h+1}
+                C ${w*.19} ${h-7} ${w*.14} ${h+12} 33 ${h+4}
+                C 8 ${h+13} -9 ${h-2} -3 ${h-20}
+                C 13 ${h-37} -16 ${h-41} -4 ${h-53}
+                C 8 ${h*.73} -10 ${h*.67} -2 ${h*.60}
+                C 11 ${h*.50} -12 ${h*.43} -2 ${h*.35}
+                C 7 ${h*.26} -10 ${h*.19} -3 22 Z`;
+            svg.replaceChildren();
+            svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+            const wire=svgElement('path',{d,fill:'none',stroke:'#23352b','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'});
+            svg.appendChild(wire);
+            svg.appendChild(svgElement('path',{d,fill:'none',stroke:'#48654a','stroke-width':1,'stroke-linecap':'round'}));
+            const length=wire.getTotalLength();
+            const count=Math.max(12,Math.round(length/47));
+            for (let i=0;i<count;i++) {
+                const pos=wire.getPointAtLength(length*(i+.36)/count);
+                const x=Math.round(pos.x), y=Math.round(pos.y);
+                const [color,edge,highlight]=colors[(i+Math.floor(i/7))%colors.length];
+                const lamp=svgElement('g',{transform:`translate(${x} ${y})`,'shape-rendering':'crispEdges'});
+                const light=svgElement('g',{'class':'holiday-light'});
+                light.style.setProperty('--holiday-duration',`${3.4+(i%7)*.47}s`);
+                light.style.setProperty('--holiday-delay',`${-(i*1.13)%5.7}s`);
+                light.appendChild(svgElement('path',{d:'M-5 -7H5V-5H7V5H5V7H-5V5H-7V-5H-5Z',fill:color,opacity:.18}));
+                light.appendChild(svgElement('path',{d:'M-3 -4H3V-2H5V3H3V5H-3V3H-5V-2H-3Z',fill:edge}));
+                light.appendChild(svgElement('path',{d:'M-2 -3H2V-1H4V2H2V4H-2V2H-4V-1H-2Z',fill:color}));
+                light.appendChild(svgElement('rect',{x:-2,y:-2,width:2,height:2,fill:highlight}));
+                lamp.appendChild(svgElement('rect',{x:-2,y:-6,width:4,height:3,fill:'#253a2d'}));
+                lamp.appendChild(light);
+                svg.appendChild(lamp);
+            }
+        }
+        function refresh() {
+            for (const entry of entries) {
+                const {box,layer,svg}=entry;
+                const rect=box.getBoundingClientRect();
+                // The menu is visible behind the dim splash, but must have no garland yet.
+                const show=rect.width>0 && rect.height>0 && !layer.hasAttribute('inert') &&
+                    !layer.classList.contains('startup-loading') && getComputedStyle(box).visibility!=='hidden' && getComputedStyle(layer).visibility!=='hidden';
+                if (!show) { svg.setAttribute('hidden',''); continue; }
+                const origin=layer.getBoundingClientRect();
+                svg.removeAttribute('hidden');
+                svg.style.left=`${Math.round(rect.left-origin.left-layer.clientLeft+layer.scrollLeft)}px`;
+                svg.style.top=`${Math.round(rect.top-origin.top-layer.clientTop+layer.scrollTop)}px`;
+                const w=Math.round(rect.width), h=Math.round(rect.height);
+                if (w!==entry.width || h!==entry.height) {
+                    svg.style.width=w+'px'; svg.style.height=h+'px';
+                    rebuild(entry,w,h); entry.width=w; entry.height=h;
+                }
+            }
+        }
+        let scheduled=false;
+        function schedule() {
+            if (scheduled) return;
+            scheduled=true;
+            requestAnimationFrame(()=>{ scheduled=false; refresh(); });
+        }
+        if (typeof ResizeObserver!=='undefined') {
+            const resizeObserver=new ResizeObserver(schedule);
+            for (const {box,layer} of entries) { resizeObserver.observe(box); resizeObserver.observe(layer); }
+        }
+        const mutationObserver=new MutationObserver(schedule);
+        for (const {box,layer} of entries) {
+            const opts={attributes:true,attributeFilter:['class','style','hidden','inert']};
+            mutationObserver.observe(box,opts); mutationObserver.observe(layer,opts);
+        }
+        window.addEventListener('resize',schedule);
+        refresh();
     }
 
     let roomBackgroundRequest = 0;
@@ -8123,7 +8563,7 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     function playContainerSound(key, fallbackKey) {
         // Дополнительные файлы необязательны; если их ещё нет, используем штатные SFX.
         const cached = SoundManager.sfxCache[key];
-        SoundManager.playSFX(cached && cached.error ? fallbackKey : key);
+        SoundManager.playSFX(!SoundManager.manifest[key] || cached?.error ? fallbackKey : key);
     }
 
     function containerBoard(st) {
@@ -9395,12 +9835,13 @@ endSelectedIndex = Math.max(0,getEndButtons().findIndex(b=>b.id==='restart-btn')
     dinoActionButton.addEventListener('pointercancel',()=>{dinoPointerHandled=false;});
 
     initKeyHintPresentation();
-    preloadAllGameImages();
     updateSaveMenu();
     initInventoryUI(); 
     updateHUD();
     updateAudioButtonsUI();
     draw();
+    initHolidayGarlands();
+    startGamePreloader();
 </script>
 </body>
 </html>
