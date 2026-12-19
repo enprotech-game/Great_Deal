@@ -459,6 +459,11 @@
         /* --- ЭКРАН ПАУЗЫ И ПОДТВЕРЖДЕНИЕ ПЕРЕЗАПУСКА --- */
         #pause-layer { display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 250; background: #000; }
         #pause-bg { filter: brightness(70%); }
+        /* H7.10.10: reuse the start background when confirming from the main menu. */
+        #pause-layer.restart-from-menu::before {
+            content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+            background: url("room_start.png") center / cover no-repeat; image-rendering: pixelated;
+        }
         #pause-box { padding: 32px 36px; width: 470px; max-width: 92vw; text-align: center; box-shadow: 0 0 30px rgba(0,0,0,0.7); z-index: 1; }
         .pause-selected {
             background: #ffeb3b !important;
@@ -4490,7 +4495,7 @@ else if (gameState === 'end') {
     }
 
     function openRestartConfirm() {
-        if (gameState === 'menu' || gameState === 'end') { restartOrigin = gameState; gameState = 'pause'; document.getElementById('pause-layer').style.display='flex'; document.getElementById('pause-bg').style.visibility='hidden'; } else if (gameState !== 'pause') return;
+        if (gameState === 'menu' || gameState === 'end') { restartOrigin = gameState; gameState = 'pause'; const pauseLayer = document.getElementById('pause-layer'); pauseLayer.classList.toggle('restart-from-menu', restartOrigin === 'menu'); pauseLayer.style.display='flex'; document.getElementById('pause-bg').style.visibility='hidden'; } else if (gameState !== 'pause') return;
         SoundManager.playSFX('ui_select');
         pauseConfirmOpen = true;
         pauseConfirmIndex = 0; // По умолчанию выделена безопасная кнопка "Продолжить текущую сессию"
@@ -4500,7 +4505,7 @@ else if (gameState === 'end') {
     }
 
     function closeRestartConfirm() {
-        if (restartOrigin) { const origin=restartOrigin; restartOrigin=null; pauseConfirmOpen=false; document.getElementById('pause-layer').style.display='none'; document.getElementById('pause-bg').style.visibility=''; document.getElementById('pause-main-content').style.display='block'; document.getElementById('pause-confirm-content').style.display='none'; gameState=origin; clearPressedKeys(); if(origin==='menu') highlightSaveMenu(); else highlightEndButton(); SoundManager.playSFX('ui_cancel'); return; }
+        if (restartOrigin) { const origin=restartOrigin; restartOrigin=null; pauseConfirmOpen=false; document.getElementById('pause-layer').classList.remove('restart-from-menu'); document.getElementById('pause-layer').style.display='none'; document.getElementById('pause-bg').style.visibility=''; document.getElementById('pause-main-content').style.display='block'; document.getElementById('pause-confirm-content').style.display='none'; gameState=origin; clearPressedKeys(); if(origin==='menu') highlightSaveMenu(); else highlightEndButton(); SoundManager.playSFX('ui_cancel'); return; }
         SoundManager.playSFX('ui_cancel');
         pauseConfirmOpen = false;
         document.getElementById('pause-confirm-content').style.display = 'none';
@@ -4586,7 +4591,7 @@ else if (gameState === 'end') {
         cancelPageTurn(); document.getElementById('dossier-training-guide').hidden=true;
         clearV5RunStorage(); restartOrigin=null; pendingMilestone=0; finaleReviewRoom=null; finalWarningRoom=null; dossierFromMenu=false;
         toastQueue=[]; clearTimeout(toastTimer); toastTimer=null; document.getElementById('achievement-toast').hidden=true;
-        document.getElementById('pause-bg').style.visibility=''; document.getElementById('final-warning-layer').hidden=true;
+        document.getElementById('pause-layer').classList.remove('restart-from-menu'); document.getElementById('pause-bg').style.visibility=''; document.getElementById('final-warning-layer').hidden=true;
         clearGameSave();
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         if (minigameAnimId) {
